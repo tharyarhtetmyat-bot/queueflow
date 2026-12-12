@@ -42,6 +42,7 @@ let state = {
   hostPhone: "",
   prefix: "A",
   avgMins: 4,
+  graceLimit: 10,
   status: "OPEN",
   nextNum: 1,
   nowServing: null,
@@ -51,6 +52,32 @@ let state = {
 };
 
 const el = (id) => document.getElementById(id);
+
+function clampGraceLimit(val) {
+  const num = parseInt(val, 10);
+  if (Number.isNaN(num)) return 10;
+  return Math.min(10, Math.max(1, num));
+}
+
+function parseTicketNumber(item) {
+  if (item && typeof item.ticketNum === "number") return item.ticketNum;
+  const str = String(item?.ticket || "");
+  const match = str.match(/(\d+)$/);
+  return match ? parseInt(match[1], 10) : 0;
+}
+
+function getLatestReferenceNumber() {
+  const issuedMax = Math.max(0, (state.nextNum || 1) - 1);
+  const servingNum = state.nowServing ? parseTicketNumber(state.nowServing) : 0;
+  return Math.max(issuedMax, servingNum);
+}
+
+function getMissedDistance(entry) {
+  const ticketNum = parseTicketNumber(entry);
+  if (!ticketNum) return 0;
+  const refNum = getLatestReferenceNumber();
+  return Math.max(1, refNum - ticketNum);
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -172,7 +199,9 @@ async function writeCloudLaneState(laneState) {
   if (!sb || !laneState || !laneState.laneId || !laneState.adminToken) return;
   try {
     const { error } = await sb.rpc("qf_publish_state", {
-      p_lane_id: laneState.laneId, p_token: laneState.adminToken, p_state: toPublicState(laneState)
+      p_lane_id: laneState.laneId,
+      p_token: laneState.adminToken,
+      p_state: { ...toPublicState(laneState), graceLimit: clampGraceLimit(laneState.graceLimit) }
     });
     if (error) console.warn("Cloud lane write failed:", error.message);
   } catch (err) {
@@ -196,6 +225,7 @@ async function readCloudLaneState(laneId) {
 }
 
 function publishState() {
+  state.graceLimit = clampGraceLimit(state.graceLimit);
   saveLocalSnapshot(state);
   try {
     localStorage.setItem("qf_admin_" + state.laneId, JSON.stringify(state));
@@ -256,10 +286,12 @@ function handleAssignTicket(name = "", phone = "", note = "", reqClientId = "") 
       return state.nowServing.ticket;
     }
   }
-  const ticket = formatTicket(state.prefix, state.nextNum);
+  const ticketNum = state.nextNum;
+  const ticket = formatTicket(state.prefix, ticketNum);
   state.nextNum += 1;
   state.waiting.push({
     ticket,
+    ticketNum,
     name: name.trim(),
     phone: phone.trim(),
     note: note.trim(),
@@ -267,6 +299,36 @@ function handleAssignTicket(name = "", phone = "", note = "", reqClientId = "") 
     clientId: reqClientId || ""
   });
   return ticket;
+}
+
+function requeueMissedTicket(ticketCode) {
+  const graceLimit = clampGraceLimit(state.graceLimit);
+  const idx = (state.skipped || []).findIndex((s) => s.ticket === ticketCode);
+  if (idx === -1) return;
+
+  const entry = state.skipped[idx];
+  const missedBy = getMissedDistance(entry);
+
+  // Rule: Late by more than graceLimit (max 10) -> canceled, no requeue
+  if (missedBy > graceLimit || missedBy > 10) return;
+
+  state.skipped.splice(idx, 1);
+
+  const insertIndex = Math.min(2, state.waiting.length);
+  const requeuedItem = {
+    ticket: entry.ticket,
+    ticketNum: parseTicketNumber(entry),
+    name: entry.name || "",
+    phone: entry.phone || "",
+    note: entry.note || "",
+    joinedAt: entry.joinedAt || Date.now(),
+    clientId: entry.clientId || "",
+    requeuedAfter: 2,
+    missedBy
+  };
+
+  state.waiting.splice(insertIndex, 0, requeuedItem);
+  publishState();
 }
 
 async function processPendingRequests(laneId) {
@@ -711,6 +773,9 @@ function setAdminTab(tabName) {
 }
 
 function renderAdmin() {
+  const graceLimit = clampGraceLimit(state.graceLimit);
+  state.graceLimit = graceLimit;
+
   el("adminLaneTitle").textContent = state.name || "Queue Lane";
   el("adminLaneId").textContent = state.laneId;
   el("adminHostPhone").textContent = state.hostPhone || "—";
@@ -719,6 +784,11 @@ function renderAdmin() {
   el("kpiEstWait").textContent = (state.waiting.length * (state.avgMins || 4)) + "m";
   el("kpiServed").textContent = String(state.served.length);
   el("pauseBtnLabel").textContent = state.status === "PAUSED" ? "Resume Lane" : "Pause Lane";
+  el("graceRuleDisplay").textContent = String(graceLimit);
+  el("graceRuleOverDisplay").textContent = String(graceLimit);
+  if (document.activeElement !== el("adminGraceLimitInput")) {
+    el("adminGraceLimitInput").value = String(graceLimit);
+  }
   el("tabCountLabel").textContent = activeAdminTab === "history"
     ? historyCountLabel()
     : state.waiting.length + " waiting";
@@ -733,15 +803,19 @@ function renderAdmin() {
   } else {
     list.innerHTML = state.waiting.map((item, idx) => {
       const contactMeta = [item.name, item.phone].filter(Boolean).join(" • ") || ("Position #" + (idx + 1));
+      const requeueBadge = item.requeuedAfter
+        ? `<span class="ml-2 inline-flex px-2 py-0.5 text-[11px] font-medium rounded-full bg-[var(--color-warn-bg)] text-[var(--color-warn-text)]">Requeued (late by ${item.missedBy})</span>`
+        : "";
       const noteHtml = item.note
         ? `<div class="text-[12px] text-[var(--text-secondary)] mt-0.5">${escapeHtml(item.note)}</div>`
         : "";
       return `
         <div class="py-3 flex items-center justify-between gap-4">
           <div class="min-w-0">
-            <div>
+            <div class="flex flex-wrap items-center">
               <span class="font-mono font-semibold text-[var(--text-primary)] tabular-nums">${escapeHtml(item.ticket)}</span>
               <span class="text-[12px] text-[var(--text-muted)] ml-2">${escapeHtml(contactMeta)}</span>
+              ${requeueBadge}
             </div>
             ${noteHtml}
           </div>
@@ -782,22 +856,50 @@ function renderAdmin() {
   } else {
     historyBody.innerHTML = history.map((entry) => {
       const missed = entry.outcome === "noshow";
+      const missedBy = missed ? getMissedDistance(entry) : 0;
+      const canRequeue = missed && missedBy >= 1 && missedBy <= graceLimit && missedBy <= 10;
+
       const rowClass = missed ? "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]" : "";
       const cell = missed ? "text-[var(--color-danger-text)]" : "text-[var(--text-secondary)]";
       const nameCell = missed ? "text-[var(--color-danger-text)] font-medium" : "text-[var(--text-primary)]";
+
       const badge = missed
-        ? '<span class="inline-flex px-2 py-0.5 text-[12px] font-medium rounded-full border border-red-300 bg-[var(--bg-surface)] text-[var(--color-danger-text)]">No-show</span>'
+        ? `<span class="inline-flex px-2 py-0.5 text-[12px] font-medium rounded-full border border-red-300 bg-[var(--bg-surface)] text-[var(--color-danger-text)]">No-show (late ${missedBy})</span>`
         : '<span class="inline-flex px-2 py-0.5 text-[12px] font-medium rounded-full bg-[var(--color-accent-bg)] text-[var(--color-accent)]">Served</span>';
+
+      let actionHtml = '<span class="text-[12px] text-[var(--text-muted)]">—</span>';
+      if (missed) {
+        if (canRequeue) {
+          actionHtml = `
+            <button data-requeue-ticket="${escapeHtml(entry.ticket)}" type="button"
+              class="requeue-noshow-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-lg border border-amber-300 bg-[var(--color-warn-bg)] text-[var(--color-warn-text)] hover:opacity-90">
+              <span>Serve After 2</span>
+            </button>`;
+        } else {
+          actionHtml = `
+            <span class="inline-flex px-2 py-0.5 text-[11px] font-semibold rounded-md border border-red-300 bg-[var(--bg-surface)] text-[var(--color-danger-text)]">
+              Canceled (&gt;${graceLimit}) • New Ticket
+            </span>`;
+        }
+      }
+
       return `
       <tr class="${rowClass}">
         <td class="py-2.5 pr-3 pl-2 font-mono font-semibold tabular-nums">${escapeHtml(entry.ticket)}</td>
         <td class="py-2.5 px-3 tabular-nums ${cell}">${escapeHtml(formatTimeLabel(entry.at))}</td>
         <td class="py-2.5 px-3 ${nameCell}">${escapeHtml(entry.name || "—")}</td>
         <td class="py-2.5 px-3 tabular-nums ${cell}">${escapeHtml(entry.phone || "—")}</td>
-        <td class="py-2.5 px-3 ${cell}">${escapeHtml(entry.note || "—")}</td>
-        <td class="py-2.5 pl-3 pr-2">${badge}</td>
+        <td class="py-2.5 px-3">${badge}</td>
+        <td class="py-2.5 pl-3 pr-2 text-right">${actionHtml}</td>
       </tr>`;
     }).join("");
+
+    historyBody.querySelectorAll(".requeue-noshow-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ticketCode = btn.getAttribute("data-requeue-ticket");
+        if (ticketCode) requeueMissedTicket(ticketCode);
+      });
+    });
   }
 }
 
@@ -845,6 +947,10 @@ function renderCustomer() {
   const contactBox = el("customerContactFormState");
   const activeBox = el("customerActiveState");
   const leftBox = el("customerLeftState");
+  const graceLimit = clampGraceLimit(state.graceLimit);
+
+  if (el("custGraceMax")) el("custGraceMax").textContent = String(graceLimit);
+  if (el("custGraceOver")) el("custGraceOver").textContent = String(graceLimit);
 
   card.className = "w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-2xl p-6 sm:p-8 shadow-sm";
   updateCustomerHostPhoneUI();
@@ -903,10 +1009,24 @@ function renderCustomer() {
   } else {
     const idx = state.waiting.findIndex((w) => w.ticket === myTicket);
     if (idx === -1) {
+      const skippedEntry = (state.skipped || []).find((s) => s.ticket === myTicket);
       el("custAhead").textContent = "—";
-      pill.className = "inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] shrink-0";
-      pill.textContent = "Session Ended";
-      el("custEstWaitText").textContent = "Your ticket is no longer in the waiting line.";
+      if (skippedEntry) {
+        const missedBy = getMissedDistance(skippedEntry);
+        if (missedBy <= graceLimit && missedBy <= 10) {
+          pill.className = "inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-full bg-[var(--color-warn-bg)] text-[var(--color-warn-text)] shrink-0";
+          pill.textContent = "Missed Turn (Late by " + missedBy + ")";
+          el("custEstWaitText").textContent = "Show your ticket to staff upon arrival to be served after 2 numbers.";
+        } else {
+          pill.className = "inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-full bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] shrink-0";
+          pill.textContent = "Queue Canceled";
+          el("custEstWaitText").textContent = "Late by more than " + graceLimit + " numbers. Please get a new ticket.";
+        }
+      } else {
+        pill.className = "inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] shrink-0";
+        pill.textContent = "Session Ended";
+        el("custEstWaitText").textContent = "Your ticket is no longer in the waiting line.";
+      }
     } else {
       el("custAhead").textContent = String(idx);
       pill.className = idx === 0
@@ -941,6 +1061,7 @@ el("createLaneForm")?.addEventListener("submit", (e) => {
     adminToken: crypto.randomUUID(),
     prefix: (el("lanePrefixInput").value.trim() || "A").toUpperCase(),
     avgMins: Math.max(1, parseInt(el("laneAvgMinsInput").value, 10) || 4),
+    graceLimit: clampGraceLimit(el("laneGraceLimitInput").value),
     status: "OPEN",
     nextNum: 1,
     nowServing: null,
@@ -956,6 +1077,13 @@ el("createLaneForm")?.addEventListener("submit", (e) => {
   el("btnExport").classList.remove("hidden");
   renderAdmin();
   startHost(laneId);
+});
+
+el("adminGraceLimitInput")?.addEventListener("change", (e) => {
+  const clamped = clampGraceLimit(e.target.value);
+  e.target.value = String(clamped);
+  state.graceLimit = clamped;
+  publishState();
 });
 
 el("btnJoinManual")?.addEventListener("click", () => {
@@ -991,7 +1119,11 @@ el("btnRecall")?.addEventListener("click", () => {
 
 el("btnSkip")?.addEventListener("click", () => {
   if (!state.nowServing) return;
-  state.skipped.unshift({ ...state.nowServing, skippedAt: Date.now() });
+  state.skipped.unshift({
+    ...state.nowServing,
+    ticketNum: parseTicketNumber(state.nowServing),
+    skippedAt: Date.now()
+  });
   const next = state.waiting.shift() || null;
   state.nowServing = next ? { ...next, calledAt: Date.now(), recallCount: 0 } : null;
   publishState();
@@ -1142,11 +1274,16 @@ el("btnHome")?.addEventListener("click", () => {
   el("resumeLaneName").textContent = (saved.name || "Lane") + " (" + saved.laneId + ")";
   el("resumeBanner").classList.remove("hidden");
   el("btnResumeLane").addEventListener("click", () => {
-    state = saved; mode = "admin"; activeAdminTab = "waiting";
+    state = { graceLimit: 10, ...saved };
+    mode = "admin";
+    activeAdminTab = "waiting";
     el("resumeBanner").classList.add("hidden");
-    showView("viewAdmin"); setAdminTab("waiting");
-    el("btnKiosk").classList.remove("hidden"); el("btnExport").classList.remove("hidden");
-    renderAdmin(); startHost(saved.laneId);
+    showView("viewAdmin");
+    setAdminTab("waiting");
+    el("btnKiosk").classList.remove("hidden");
+    el("btnExport").classList.remove("hidden");
+    renderAdmin();
+    startHost(saved.laneId);
   });
   el("btnDismissLane").addEventListener("click", () => {
     try { localStorage.removeItem("qf_admin_" + saved.laneId); localStorage.removeItem("qf_last_admin_lane"); } catch (_) {}
