@@ -6,7 +6,6 @@ import { formatTicket } from "./lib/ticket.js";
 import { encodeGuestPayload, parseGuestPayload } from "./lib/guest.js";
 import { toPublicState } from "./lib/public-state.js";
 
-
 const hasCloudConfig =
   SUPABASE_URL.startsWith("https://") &&
   !SUPABASE_URL.includes("YOUR_SUPABASE_URL") &&
@@ -134,7 +133,6 @@ function setStatus(text, tone = "amber") {
   label.textContent = text;
 }
 
-
 function playChime() {
   if (!soundEnabled) return;
   try {
@@ -169,7 +167,6 @@ function setupBroadcast(laneId, onMsg) {
     broadcastChannel.onmessage = (ev) => onMsg(ev.data);
   }
 }
-
 
 async function writeCloudLaneState(laneState) {
   if (!sb || !laneState || !laneState.laneId || !laneState.adminToken) return;
@@ -271,8 +268,6 @@ function handleAssignTicket(name = "", phone = "", note = "", reqClientId = "") 
   });
   return ticket;
 }
-
-
 
 async function processPendingRequests(laneId) {
   if (mode !== "admin" || isProcessingRequests) return;
@@ -668,7 +663,7 @@ async function startCustomer(laneId, forceFreshClient = false) {
       if (hasSubmittedContact && !myTicket) {
         try {
           const { data: tv1 } = await sb.rpc("qf_get_ticket", { p_req_id: reqId });
-            const reqRow = tv1 === null || tv1 === undefined ? null : { ticket: tv1 };
+          const reqRow = tv1 === null || tv1 === undefined ? null : { ticket: tv1 };
           if (reqRow && reqRow.ticket) {
             myTicket = reqRow.ticket;
             try {
@@ -781,13 +776,15 @@ function renderAdmin() {
     ...state.served.map((e) => ({ ...e, outcome: "served", at: e.servedAt || e.calledAt })),
     ...(state.skipped || []).map((e) => ({ ...e, outcome: "noshow", at: e.skippedAt || e.calledAt }))
   ].sort((a, b) => (b.at || 0) - (a.at || 0));
+
   if (!history.length) {
-    historyBody.innerHTML = '<tr><td colspan="6" class="py-4 text-[12px] text-[var(--text-muted)]">No served or no-show customers yet.</td></tr>';
+    historyBody.innerHTML = '<tr><td colspan="6" class="py-4 text-[12px] text-[var(--text-muted)]">No history recorded yet.</td></tr>';
   } else {
     historyBody.innerHTML = history.map((entry) => {
       const missed = entry.outcome === "noshow";
       const rowClass = missed ? "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]" : "";
-      const cell = missed ? "" : "text-[var(--text-secondary)]";
+      const cell = missed ? "text-[var(--color-danger-text)]" : "text-[var(--text-secondary)]";
+      const nameCell = missed ? "text-[var(--color-danger-text)] font-medium" : "text-[var(--text-primary)]";
       const badge = missed
         ? '<span class="inline-flex px-2 py-0.5 text-[12px] font-medium rounded-full border border-red-300 bg-[var(--bg-surface)] text-[var(--color-danger-text)]">No-show</span>'
         : '<span class="inline-flex px-2 py-0.5 text-[12px] font-medium rounded-full bg-[var(--color-accent-bg)] text-[var(--color-accent)]">Served</span>';
@@ -795,7 +792,7 @@ function renderAdmin() {
       <tr class="${rowClass}">
         <td class="py-2.5 pr-3 pl-2 font-mono font-semibold tabular-nums">${escapeHtml(entry.ticket)}</td>
         <td class="py-2.5 px-3 tabular-nums ${cell}">${escapeHtml(formatTimeLabel(entry.at))}</td>
-        <td class="py-2.5 px-3">${escapeHtml(entry.name || "—")}</td>
+        <td class="py-2.5 px-3 ${nameCell}">${escapeHtml(entry.name || "—")}</td>
         <td class="py-2.5 px-3 tabular-nums ${cell}">${escapeHtml(entry.phone || "—")}</td>
         <td class="py-2.5 px-3 ${cell}">${escapeHtml(entry.note || "—")}</td>
         <td class="py-2.5 pl-3 pr-2">${badge}</td>
@@ -1168,6 +1165,7 @@ try {
 } catch (_) {
   showView("viewRole");
 }
+
 // Unlock audio on first tap so the "your turn" chime works on iOS/Safari.
 document.addEventListener("pointerdown", () => {
   try {
