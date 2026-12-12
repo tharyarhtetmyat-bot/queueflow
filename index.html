@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="QueueFlow: QR-based queue management with realtime sync." />
+  <meta name="theme-color" content="#0F172A" />
+  <title>QueueFlow — QR Queue Service</title>
+</head>
+<body class="min-h-screen">
+  <div id="app" class="max-w-5xl mx-auto px-4 py-8">
+    <!-- Workspace Header (Hidden automatically in Customer View) -->
+    <header id="workspaceHeader" class="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-[var(--border-hairline)]">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[var(--color-primary)] text-white">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16M4 12h12M4 18h8" />
+            </svg>
+          </span>
+          <h1 class="text-[20px] font-semibold leading-[1.3] tracking-[-0.01em] text-[var(--text-primary)]">QueueFlow</h1>
+          <span id="statusBadge" class="inline-flex items-center gap-1.5 text-[12px] font-medium leading-[1.35] px-2.5 py-1 rounded-full bg-[var(--color-warn-bg)] text-[var(--color-warn-text)]">
+            <svg id="statusIcon" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            <span id="statusText">Standby • Ready</span>
+          </span>
+        </div>
+        <p class="text-[12px] leading-[1.35] text-[var(--text-muted)]">
+          Browser-based QR queuing workspace with realtime cloud sync, customer tracking, and kiosk display.
+        </p>
+      </div>
+
+      <nav class="flex items-center gap-2" aria-label="Workspace actions">
+        <button id="btnHome" type="button" class="inline-flex items-center gap-2 px-3 py-2 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z" />
+          </svg>
+          <span>Home</span>
+        </button>
+        <button id="btnKiosk" type="button" class="hidden inline-flex items-center gap-2 px-3 py-2 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="12" rx="2" />
+            <path d="M8 20h8M12 16v4" />
+          </svg>
+          <span>Kiosk View</span>
+        </button>
+        <button id="btnExport" type="button" class="hidden inline-flex items-center gap-2 px-3 py-2 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+          </svg>
+          <span>Export CSV</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Role Selection View -->
+    <section id="viewRole" class="mt-8 grid md:grid-cols-12 gap-8 items-start">
+      <div id="resumeBanner" class="hidden md:col-span-12 flex flex-wrap items-center justify-between gap-3 bg-[var(--color-accent-bg)] border border-[var(--color-accent-border)] rounded-xl px-5 py-4" role="status">
+        <p class="text-[14px] text-[var(--text-primary)]">Your previous lane is still saved on this device: <span id="resumeLaneName" class="font-semibold"></span></p>
+        <div class="flex gap-2">
+          <button id="btnResumeLane" type="button" class="px-3 py-2 text-[14px] font-medium rounded-lg bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)]">Resume Lane</button>
+          <button id="btnDismissLane" type="button" class="px-3 py-2 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]">Discard</button>
+        </div>
+      </div>
+      <div class="md:col-span-7 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-6">
+        <div class="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--color-accent)]">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span>Operator Setup</span>
+        </div>
+        <h2 class="text-[20px] font-semibold leading-[1.3] tracking-[-0.01em] mt-2">Create a Queue Lane</h2>
+        <p class="text-[14px] text-[var(--text-secondary)] mt-1">
+          Configure a service lane, generate a join QR code, and manage incoming tickets from one desk.
+        </p>
+
+        <form id="createLaneForm" class="mt-6 space-y-4">
+          <div class="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label for="laneNameInput" class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)] mb-2">Lane Name</label>
+              <input id="laneNameInput" type="text" required placeholder="e.g., Admissions & Registration"
+                class="w-full px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-primary)]" />
+            </div>
+            <div>
+              <label for="laneHostPhoneInput" class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)] mb-2">Desk / Support Phone Number</label>
+              <input id="laneHostPhoneInput" type="tel" required placeholder="e.g., +95 9 xxx xxx xxx"
+                class="w-full px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-primary)]" />
+            </div>
+          </div>
+          <div class="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label for="lanePrefixInput" class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)] mb-2">Ticket Prefix</label>
+              <input id="lanePrefixInput" type="text" value="A" maxlength="6"
+                class="w-full px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] uppercase focus:outline-none focus:border-[var(--color-primary)]" />
+            </div>
+            <div>
+              <label for="laneAvgMinsInput" class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)] mb-2">Avg. Service (mins)</label>
+              <input id="laneAvgMinsInput" type="number" min="1" max="120" value="4"
+                class="w-full px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[var(--color-primary)]" />
+            </div>
+          </div>
+          <div>
+            <label for="baseUrlInput" class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)] mb-2">Public Base URL for QR Code (optional)</label>
+            <input id="baseUrlInput" type="url" placeholder="https://tharyarhtetmyat-bot.github.io/queueflow/"
+              class="w-full px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-primary)]" />
+            <p class="text-[12px] leading-[1.35] text-[var(--text-muted)] mt-2">
+              Defaults to the current page URL when left blank.
+            </p>
+          </div>
+          <button type="submit" class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-[14px] font-medium rounded-lg bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)]">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+            <span>Launch Queue Lane</span>
+          </button>
+        </form>
+      </div>
+
+      <div class="md:col-span-5 space-y-6">
+        <div class="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-6">
+          <div class="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 3h4a2 2 0 0 1 2 2v4M9 21H5a2 2 0 0 1-2-2v-4M15 21h4a2 2 0 0 0 2-2v-4M9 3H5a2 2 0 0 0-2 2v4" />
+            </svg>
+            <span>Customer Access</span>
+          </div>
+          <h2 class="text-[20px] font-semibold leading-[1.3] tracking-[-0.01em] mt-2">Join an Existing Lane</h2>
+          <p class="text-[14px] text-[var(--text-secondary)] mt-1">
+            Open via a scanned QR link or enter a lane code below to pull a ticket.
+          </p>
+          <div class="mt-6 space-y-4">
+            <div>
+              <label for="joinLaneCodeInput" class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)] mb-2">Lane Code</label>
+              <input id="joinLaneCodeInput" type="text" placeholder="e.g., LANE-8X4K"
+                class="w-full px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] uppercase focus:outline-none focus:border-[var(--color-primary)]" />
+            </div>
+            <button id="btnJoinManual" type="button" class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-slate-200/70">
+              <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+              </svg>
+              <span>Join Lane &amp; Get Ticket</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="px-2 space-y-2">
+          <div class="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 16v-4M12 8h.01" />
+            </svg>
+            <span>Sync Note</span>
+          </div>
+          <p class="text-[12px] leading-[1.35] text-[var(--text-secondary)]">
+            Uses cloud realtime sync so phones on any network receive tickets and queue updates automatically.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Admin View -->
+    <section id="viewAdmin" class="hidden mt-8 space-y-6">
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-4">
+          <div class="text-[12px] font-medium text-[var(--text-muted)]">Now Serving</div>
+          <div id="kpiServing" class="text-[20px] font-semibold leading-[1.3] tabular-nums mt-2 text-[var(--color-accent)]">—</div>
+        </div>
+        <div class="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-4">
+          <div class="text-[12px] font-medium text-[var(--text-muted)]">Waiting in Line</div>
+          <div id="kpiWaiting" class="text-[20px] font-semibold leading-[1.3] tabular-nums mt-2">0</div>
+        </div>
+        <div class="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-4">
+          <div class="text-[12px] font-medium text-[var(--text-muted)]">Est. Wait (Full Line)</div>
+          <div id="kpiEstWait" class="text-[20px] font-semibold leading-[1.3] tabular-nums mt-2">0m</div>
+        </div>
+        <div class="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-4">
+          <div class="text-[12px] font-medium text-[var(--text-muted)]">Served Today</div>
+          <div id="kpiServed" class="text-[20px] font-semibold leading-[1.3] tabular-nums mt-2">0</div>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-8 space-y-6">
+          <div class="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-6">
+            <div class="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-[var(--border-hairline)]">
+              <div>
+                <h2 id="adminLaneTitle" class="text-[20px] font-semibold leading-[1.3] tracking-[-0.01em]">Lane</h2>
+                <p class="text-[12px] text-[var(--text-muted)] mt-1">
+                  Lane ID: <span id="adminLaneId" class="font-mono text-[var(--text-secondary)]"></span>
+                  <span class="mx-1.5">•</span>
+                  Support Phone: <span id="adminHostPhone" class="font-medium text-[var(--text-secondary)] tabular-nums"></span>
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btnTogglePause" type="button" class="inline-flex items-center gap-2 px-3 py-2 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]">
+                  <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M10 6v12M14 6v12" />
+                  </svg>
+                  <span id="pauseBtnLabel">Pause Lane</span>
+                </button>
+                <button id="btnResetLane" type="button" class="inline-flex items-center gap-2 px-3 py-2 text-[14px] font-medium rounded-lg border border-red-200 bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] hover:opacity-90">
+                  <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />
+                  </svg>
+                  <span>Reset</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="mt-4 flex flex-wrap gap-2">
+              <button id="btnCallNext" type="button" class="inline-flex items-center gap-2 px-4 py-2 text-[14px] font-medium rounded-lg bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)]">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+                <span>Call Next</span>
+              </button>
+              <button id="btnRecall" type="button" class="inline-flex items-center gap-2 px-4 py-2 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 0 1-6 0" />
+                </svg>
+                <span>Recall / Chime</span>
+              </button>
+              <button id="btnSkip" type="button" class="inline-flex items-center gap-2 px-4 py-2 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 18l9-6-9-6v12zM19 6v12" />
+                </svg>
+                <span>Mark No-Show</span>
+              </button>
+              <button id="btnSimCustomer" type="button" class="inline-flex items-center gap-2 px-4 py-2 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-slate-200/70">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="M3 9h18" />
+                </svg>
+                <span>Simulate Customer Tab</span>
+              </button>
+            </div>
+
+            <form id="walkInForm" class="mt-6 pt-4 border-t border-[var(--border-hairline)] flex flex-wrap gap-2">
+              <input id="walkInNameInput" type="text" placeholder="Guest name"
+                class="flex-1 min-w-[140px] px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] focus:outline-none focus:border-[var(--color-primary)]" />
+              <input id="walkInPhoneInput" type="tel" placeholder="Phone number"
+                class="flex-1 min-w-[140px] px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] focus:outline-none focus:border-[var(--color-primary)]" />
+              <input id="walkInNoteInput" type="text" placeholder="Optional note"
+                class="flex-1 min-w-[140px] px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] focus:outline-none focus:border-[var(--color-primary)]" />
+              <button type="submit" class="inline-flex items-center gap-2 px-4 py-2 text-[14px] font-medium rounded-lg bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-slate-200/70">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                <span>Add Walk-In</span>
+              </button>
+            </form>
+          </div>
+
+          <!-- Queue & Served History Tabs -->
+          <div class="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-hairline)]">
+              <div class="inline-flex rounded-lg bg-[var(--bg-subtle)] p-1" role="tablist" aria-label="Queue sections">
+                <button id="tabWaiting" type="button" role="tab" aria-selected="true"
+                  class="px-3.5 py-1.5 text-[13px] font-medium rounded-md bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm">
+                  Waiting Queue
+                </button>
+                <button id="tabHistory" type="button" role="tab" aria-selected="false"
+                  class="px-3.5 py-1.5 text-[13px] font-medium rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  Served History
+                </button>
+              </div>
+              <span id="tabCountLabel" class="text-[12px] text-[var(--text-muted)] tabular-nums">0 waiting</span>
+            </div>
+
+            <div id="panelWaiting" class="mt-2 divide-y divide-[var(--border-hairline)] text-[14px] text-[var(--text-secondary)]">
+              <p class="py-4 text-[var(--text-muted)] text-[12px]">No customers waiting right now.</p>
+            </div>
+
+            <div id="panelHistory" class="hidden mt-4 overflow-x-auto">
+              <table class="w-full text-left border-collapse text-[13px]">
+                <thead>
+                  <tr class="border-b border-[var(--border-hairline)] text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <th class="py-2.5 pr-3">Ticket</th>
+                    <th class="py-2.5 px-3">Time</th>
+                    <th class="py-2.5 px-3">Name</th>
+                    <th class="py-2.5 px-3">Phone Number</th>
+                    <th class="py-2.5 pl-3">Note</th>
+                  </tr>
+                </thead>
+                <tbody id="historyTableBody" class="divide-y divide-[var(--border-hairline)]">
+                  <tr>
+                    <td colspan="5" class="py-4 text-[12px] text-[var(--text-muted)]">No served customers yet.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-4 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-6">
+          <div class="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14h1v7h-7v-1" />
+            </svg>
+            <span>QR Check-In</span>
+          </div>
+          <h3 class="text-[20px] font-semibold leading-[1.3] tracking-[-0.01em] mt-2">Scan to Join Queue</h3>
+          <p class="text-[14px] text-[var(--text-secondary)] mt-1">
+            Customers scan this code to enter their contact details and pull a ticket.
+          </p>
+          <div id="qrContainer" class="my-6 p-4 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl flex items-center justify-center"></div>
+          <div class="space-y-2">
+            <label class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)]">Join URL</label>
+            <input id="joinUrlDisplay" type="text" readonly class="w-full px-3 py-2 text-[12px] font-mono bg-[var(--bg-subtle)] border border-[var(--border-hairline)] rounded-lg text-[var(--text-secondary)]" />
+          </div>
+          <button id="btnCopyUrl" type="button" class="mt-4 w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-[14px] font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="9" width="11" height="11" rx="2" />
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+            </svg>
+            <span id="copyUrlLabel">Copy Join Link</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Minimal, Bloat-Free Customer View -->
+    <section id="viewCustomer" class="hidden min-h-[calc(100vh-4rem)] flex items-center justify-center">
+      <div id="customerCard" class="w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-2xl p-6 sm:p-8 shadow-sm">
+        <!-- Step 1: Contact Name, Number & Optional Note First -->
+        <div id="customerContactFormState" class="space-y-5">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="contactLaneLabel" class="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Service Lane</span>
+              <a id="contactHostPhoneBadge" href="#" class="hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[12px] font-medium rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
+                </svg>
+                <span id="contactHostPhoneText"></span>
+              </a>
+            </div>
+            <h2 class="text-[22px] font-semibold tracking-tight text-[var(--text-primary)]">Enter Your Details</h2>
+            <p class="text-[13px] text-[var(--text-secondary)]">
+              Provide your name and phone number first to get your queue ticket.
+            </p>
+          </div>
+
+          <form id="customerDetailsForm" class="space-y-4">
+            <div>
+              <label for="custNameInput" class="block text-[12px] font-medium text-[var(--text-primary)] mb-1.5">Contact Name</label>
+              <input id="custNameInput" type="text" required placeholder="Your full name"
+                class="w-full px-4 py-2.5 text-[14px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-primary)]" />
+            </div>
+            <div>
+              <label for="custPhoneInput" class="block text-[12px] font-medium text-[var(--text-primary)] mb-1.5">Phone Number</label>
+              <input id="custPhoneInput" type="tel" required placeholder="e.g., +95 9 xxx xxx xxx"
+                class="w-full px-4 py-2.5 text-[14px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-primary)]" />
+            </div>
+            <div>
+              <label for="custNoteInput" class="block text-[12px] font-medium text-[var(--text-primary)] mb-1.5">
+                Note <span class="font-normal text-[var(--text-muted)]">(optional)</span>
+              </label>
+              <textarea id="custNoteInput" rows="2" maxlength="160" placeholder="Anything the desk should know (optional)"
+                class="w-full px-4 py-2.5 text-[14px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-primary)] resize-none"></textarea>
+            </div>
+            <button type="submit" class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-[14px] font-medium rounded-xl bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)]">
+              <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+              <span>Continue to Queue</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Step 2: Active Queue Ticket State -->
+        <div id="customerActiveState" class="hidden">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div id="customerLaneLabel" class="text-[13px] font-semibold tracking-tight text-[var(--text-secondary)] truncate">Service Lane</div>
+              <a id="activeHostPhoneLink" href="#" class="hidden mt-0.5 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] tabular-nums">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
+                </svg>
+                <span id="activeHostPhoneText"></span>
+              </a>
+            </div>
+            <span role="status" id="customerStatusPill" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] shrink-0">
+              Issuing Ticket...
+            </span>
+          </div>
+
+          <div class="mt-6 pb-6 border-b border-[var(--border-hairline)] text-center">
+            <div class="text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)]">Your Ticket</div>
+            <div id="customerTicketNum" class="text-[56px] font-bold leading-[1.05] tracking-[-0.03em] tabular-nums mt-2 text-[var(--text-primary)]">—</div>
+            <p aria-live="polite" id="custEstWaitText" class="text-[14px] font-medium text-[var(--text-secondary)] mt-3">Estimated wait: calculating...</p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 mt-6">
+            <div class="bg-[var(--bg-subtle)] rounded-xl p-4 text-center">
+              <div class="text-[12px] font-medium text-[var(--text-muted)]">Now Serving</div>
+              <div id="custNowServing" class="text-[22px] font-semibold leading-[1.3] tabular-nums mt-1 text-[var(--text-primary)]">—</div>
+            </div>
+            <div class="bg-[var(--bg-subtle)] rounded-xl p-4 text-center">
+              <div class="text-[12px] font-medium text-[var(--text-muted)]">Ahead of You</div>
+              <div id="custAhead" class="text-[22px] font-semibold leading-[1.3] tabular-nums mt-1 text-[var(--text-primary)]">—</div>
+            </div>
+          </div>
+
+          <div class="mt-6 pt-5 border-t border-[var(--border-hairline)] flex gap-2.5">
+            <button id="btnSoundToggle" type="button" class="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 text-[13px] font-medium rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors">
+              <svg id="soundIcon" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" />
+              </svg>
+              <span id="soundBtnLabel">Alert: On</span>
+            </button>
+            <button id="btnLeaveQueue" type="button" class="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 text-[13px] font-medium rounded-xl border border-red-200 bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] hover:opacity-90 transition-opacity">
+              <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+              </svg>
+              <span id="leaveBtnLabel">Leave Queue</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 3: Left Queue Confirmation State -->
+        <div id="customerLeftState" class="hidden text-center py-4 space-y-5">
+          <div class="mx-auto w-12 h-12 rounded-full bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] flex items-center justify-center">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+            </svg>
+          </div>
+          <div class="space-y-1.5">
+            <div id="leftLaneName" class="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Service Lane</div>
+            <h2 class="text-[22px] font-semibold tracking-tight text-[var(--text-primary)]">You Left the Queue</h2>
+            <p id="leftTicketSummary" class="text-[14px] text-[var(--text-secondary)]">
+              Your spot in line has been released.
+            </p>
+            <p id="leftHostPhoneLine" class="hidden text-[12px] text-[var(--text-muted)] pt-1 tabular-nums"></p>
+          </div>
+          <div class="pt-2">
+            <button id="btnRejoinQueue" type="button" class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-[14px] font-medium rounded-xl bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)] transition-colors">
+              <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>Rejoin Queue</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Kiosk Display View -->
+    <section id="viewKiosk" class="hidden mt-4">
+      <div class="bg-[var(--color-primary)] text-white rounded-xl p-8 grid md:grid-cols-12 gap-8 items-center">
+        <div class="md:col-span-8 space-y-2">
+          <div id="kioskLaneName" class="text-[12px] font-semibold uppercase tracking-wider text-slate-300">Queue Display</div>
+          <div class="text-[12px] font-semibold uppercase tracking-wider text-teal-300 pt-4">Now Serving</div>
+          <div id="kioskServing" class="text-[clamp(72px,16vw,220px)] font-bold leading-[1] tracking-[-0.02em] tabular-nums mt-2">—</div>
+          <div class="pt-6 text-[14px] text-slate-300">
+            Next Up: <span id="kioskNextUp" class="font-mono font-semibold text-white">None</span>
+          </div>
+        </div>
+        <div class="md:col-span-4 bg-[var(--bg-surface)] text-[var(--text-primary)] rounded-xl p-6 flex flex-col items-start">
+          <div class="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-4">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14h1v7h-7v-1" />
+            </svg>
+            <span>Scan to Join</span>
+          </div>
+          <div id="kioskQrContainer" class="p-2 bg-white border border-[var(--border-hairline)] rounded-lg"></div>
+          <p id="kioskLaneCode" class="text-[12px] font-mono text-[var(--text-muted)] mt-4"></p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
