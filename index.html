@@ -89,7 +89,7 @@
                 class="w-full px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-primary)]" />
             </div>
           </div>
-          <div class="grid sm:grid-cols-2 gap-4">
+          <div class="grid sm:grid-cols-3 gap-4">
             <div>
               <label for="lanePrefixInput" class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)] mb-2">Ticket Prefix</label>
               <input id="lanePrefixInput" type="text" value="A" maxlength="6"
@@ -98,6 +98,11 @@
             <div>
               <label for="laneAvgMinsInput" class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)] mb-2">Avg. Service (mins)</label>
               <input id="laneAvgMinsInput" type="number" min="1" max="120" value="4"
+                class="w-full px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[var(--color-primary)]" />
+            </div>
+            <div>
+              <label for="laneGraceLimitInput" class="block text-[12px] font-medium leading-[1.35] text-[var(--text-primary)] mb-2">Late Grace (1–10)</label>
+              <input id="laneGraceLimitInput" type="number" min="1" max="10" value="10" required
                 class="w-full px-4 py-2 text-[14px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[var(--color-primary)]" />
             </div>
           </div>
@@ -209,6 +214,19 @@
               </div>
             </div>
 
+            <!-- Customizable Missed Queue Rule Bar -->
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[12px]">
+              <div class="text-[var(--text-secondary)]">
+                <span class="font-semibold text-[var(--text-primary)]">Missed Queue Rule:</span>
+                Late by 1–<span id="graceRuleDisplay" class="font-semibold tabular-nums">10</span> numbers → serve after <span class="font-semibold">2</span> numbers. Over <span id="graceRuleOverDisplay" class="font-semibold tabular-nums">10</span> → canceled (get new ticket).
+              </div>
+              <label class="inline-flex items-center gap-2 text-[var(--text-primary)] font-medium shrink-0">
+                <span>Max Late (1–10):</span>
+                <input id="adminGraceLimitInput" type="number" min="1" max="10" value="10"
+                  class="w-16 px-2 py-1 text-[12px] rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[var(--color-primary)]" />
+              </label>
+            </div>
+
             <div class="mt-4 flex flex-wrap gap-2">
               <button id="btnCallNext" type="button" class="inline-flex items-center gap-2 px-4 py-2 text-[14px] font-medium rounded-lg bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)]">
                 <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
@@ -253,7 +271,7 @@
             </form>
           </div>
 
-          <!-- Queue & Served History Tabs -->
+          <!-- Queue & Activity Log Tabs -->
           <div class="bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-xl p-6">
             <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-hairline)]">
               <div class="inline-flex rounded-lg bg-[var(--bg-subtle)] p-1" role="tablist" aria-label="Queue sections">
@@ -280,9 +298,9 @@
                     <th class="py-2.5 pr-3 pl-2">Ticket</th>
                     <th class="py-2.5 px-3">Time</th>
                     <th class="py-2.5 px-3">Name</th>
-                    <th class="py-2.5 px-3">Phone Number</th>
-                    <th class="py-2.5 px-3">Note</th>
-                    <th class="py-2.5 pl-3 pr-2">Outcome</th>
+                    <th class="py-2.5 px-3">Phone</th>
+                    <th class="py-2.5 px-3">Outcome</th>
+                    <th class="py-2.5 pl-3 pr-2 text-right">Missed Queue Action</th>
                   </tr>
                 </thead>
                 <tbody id="historyTableBody" class="divide-y divide-[var(--border-hairline)]">
@@ -404,7 +422,13 @@
             </div>
           </div>
 
-          <div class="mt-6 pt-5 border-t border-[var(--border-hairline)] flex gap-2.5">
+          <!-- Missed Queue Policy Note -->
+          <div id="custMissedRuleBox" class="mt-4 rounded-xl bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[12px] leading-[1.4] text-[var(--text-secondary)]">
+            <span class="font-semibold text-[var(--text-primary)]">Missed Turn Policy:</span>
+            Late by 1–<span id="custGraceMax">10</span> numbers: show ticket to staff upon arrival to be served after 2 numbers. Over <span id="custGraceOver">10</span> numbers: ticket canceled — please get a new ticket.
+          </div>
+
+          <div class="mt-5 pt-5 border-t border-[var(--border-hairline)] flex gap-2.5">
             <button id="btnSoundToggle" type="button" class="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 text-[13px] font-medium rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors">
               <svg id="soundIcon" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" />
